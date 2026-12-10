@@ -2,13 +2,15 @@
 
 A local-first, mobile-first PWA for tracking your gym progress — a "Notes-app upgrade"
 for fast workout logging, last-session comparison, and **deterministic** progressive-overload
-suggestions. Data lives on-device (IndexedDB via Dexie) and works fully offline.
+suggestions. Data lives on-device (IndexedDB via Dexie), and after one online visit the app
+opens and logs with no network.
 
 **Optional cloud sync:** add Supabase env vars to enable accounts (login/signup) and per-user
 cloud persistence with row-level security. With no env vars set, the app runs exactly as before —
 local-only, no login. See [Cloud sync & accounts](#cloud-sync--accounts-supabase-optional).
 
-Seeded from `personal_gym_tracker_template.xlsx` (a 4-day Upper/Lower split).
+Seeded from [`program/max_volume_upper_lower_program.md`](program/max_volume_upper_lower_program.md)
+(a 4-day Upper/Lower split).
 
 ## Run it locally
 
@@ -24,12 +26,12 @@ LAN, so you can open the Network URL on your phone and "Add to Home Screen" to u
 npm run build      # type-check + production build into dist/
 npm run preview    # serve the production build (service worker active here)
 npm run typecheck  # types only
-npm test           # vitest suite for the deterministic training engine
+npm test           # vitest suites: training engine, data layer, sync, service worker
 ```
 
-On first launch the app seeds IndexedDB from the workbook (exercise library, the four
-templates, swap groups, volume targets, progression-rule reference) plus one sample Upper A
-session dated a few days ago so last-session comparison works immediately.
+On first launch the app seeds IndexedDB from the program file: the exercise library, the four
+templates and their slots, the weekly schedule, volume targets and the progression-rule
+reference. It seeds no workouts; history starts with the first session you log.
 
 ## What you can do
 
@@ -37,32 +39,34 @@ session dated a few days ago so last-session comparison works immediately.
   or pick any specific day. Quick readiness check-in. Last-session recap.
 - **Workout Logger** — per-exercise cards showing target sets, rep range, rest, progression rule,
   the template coaching note, **your last performance**, and the **deterministic next-set
-  suggestion**. Log weight / reps / RIR / warmup vs working, optional notes. A rest timer starts
-  after each set (half length after a warm-up). Finish to save.
+  suggestion**. Log weight / reps / RIR / warmup vs working, optional notes; each set is saved as
+  it is logged. A rest timer starts after each set (half length after a warm-up; it can be turned
+  off in Settings). Finish closes the session and opens its summary.
 - **Summary** (after finishing) — totals, per-exercise improved/matched/regressed vs last time,
   the suggestion for next time, rule-engine flags, and a one-tap **Coach Summary**.
 - **History** — every logged exercise, with per-session best set / total reps / total volume,
   PR badges, and a volume sparkline.
-- **Progress** — weekly hard sets by muscle vs the workbook's target ranges (low / in range / high),
+- **Progress** — weekly hard sets by muscle vs the program's target ranges (low / in range / high),
   plus a bodyweight summary.
 - **Settings / Backup** — units & increment settings, body metrics, JSON export/import, reset.
 
-## How the workbook maps to the app
+## How the program file maps to the app
 
-| Workbook sheet | App |
+| Program file | App |
 | --- | --- |
-| Exercise Library | `exercises` table (26) |
-| Workout Template | `workoutTemplates` (4) + `templateExercises` (26) |
-| Progression Rules | logic in `src/engine/progression.ts` + `flags.ts`; text kept in `progressionRules` |
-| Swap Groups | `swapGroups` table |
-| Volume Targets | `volumeTargets` table → the Progress dashboard |
-| Sample Log | one seeded completed session + its sets |
+| Exercise library | `exercises` table (33) |
+| Workout templates | `workoutTemplates` (4) + `templateExercises` (33 slots) |
+| Progression rules | logic in `src/engine/progression.ts` + `flags.ts`; text kept in `progressionRules` (4) |
+| Slot alternatives | `alternativeExerciseIds` on a slot; the choice is a per-session swap |
+| Volume targets | `volumeTargets` table (12) → the Progress dashboard |
+| Weekly schedule | `weeklySchedule` table (7 days) |
+| Deload and warm-up settings | `programMeta` |
 
-Seed data is **generated** from the workbook so the split stays editable/data-driven instead of
-hard-coded in components:
+Seed data is **generated** from the program file's `PROGRAM_DATA` block, so the split stays
+editable/data-driven instead of hard-coded in components:
 
 ```bash
-python3 scripts/gen_seed.py /path/to/personal_gym_tracker_template.xlsx   # rewrites src/db/seed.ts
+python3 scripts/gen_program.py   # rewrites src/db/seed.ts
 ```
 
 ## Architecture
@@ -70,15 +74,24 @@ python3 scripts/gen_seed.py /path/to/personal_gym_tracker_template.xlsx   # rewr
 ```
 src/
   types.ts            # domain model (one source of truth)
-  db/                 # Dexie schema, generated seed, seed runner, repo (queries), JSON backup
+  db/                 # Dexie schema, generated seed, seed runner, repo (queries), JSON backup,
+                      #   delete tombstones, rolling local snapshot
   engine/             # DETERMINISTIC training engine — the source of truth for all numbers
     stats.ts          #   per-session set statistics + est. 1RM
     comparison.ts     #   today vs last (reps / best set / volume / improved|matched|regressed)
     progression.ts    #   double / rep / conservative progression rules
     volume.ts         #   weekly hard sets by muscle vs targets
     flags.ts          #   rule-engine warnings (fatigue, pain note, volume, ready-to-progress)
-    rotation.ts       #   sequence-based "next workout" (skipping days never breaks it)
+    rotation.ts       #   sequence-based "next workout"; more than a week off restarts the cycle
+    schedule.ts       #   weekly rhythm (lift / cardio / rest days) + the calendar month
+    deload.ts         #   deload assessment (falling lifts, discomfort notes, low readiness)
+    variants.ts       #   slot alternatives: carried forward, graded against their slot
+    painNotes.ts      #   pain notes -> extra warm-up + stretches for affected lifts (never weights)
+    activeSession.ts  #   which unfinished session counts as "in progress"
     analysis.ts       #   ties repo + engine into plan / session / history views
+  sync/               # optional Supabase sync: debounced pushes, additive pulls, pull rules
+  auth/               # login gate, shown only when Supabase is configured
+  test/               # in-memory stand-in for the Dexie tables + row builders, for tests
   ai/                 # AI coach layer — explains engine facts, never invents numbers
     types.ts          #   CoachContext / CoachReport / CoachProvider
     coachContext.ts   #   builds the COMPACT context (never the whole DB)
@@ -112,14 +125,17 @@ The deterministic engine computes the facts first; the AI only summarizes them.
 
 ## Cloud sync & accounts (Supabase, optional)
 
-The app is local-first. Adding Supabase turns on accounts + per-user cloud persistence **without
-changing how the app works** — Dexie stays the local store and offline cache; once signed in,
-Supabase becomes the per-user source of truth and Dexie syncs to it.
+The app is local-first. Adding Supabase turns on accounts and a per-user cloud copy **without
+changing the engine or the screens**. Dexie stays the working store and offline cache on each
+device; once signed in, each device pushes its changes to Supabase and pulls what was pushed from
+anywhere else.
 
 **1. Create a Supabase project** (free tier) and, in the SQL Editor, run
-[`supabase/schema.sql`](supabase/schema.sql). It creates one table per entity, each shaped
-`(user_id, id, data jsonb, updated_at)` with **Row Level Security** (`auth.uid() = user_id`) so a
-user can only ever read/write their own rows.
+[`supabase/schema.sql`](supabase/schema.sql). It creates a table for each entity the app syncs,
+each shaped `(user_id, id, data jsonb, updated_at)` with **Row Level Security**
+(`auth.uid() = user_id`) so a user can only ever read/write their own rows. (It also creates
+`personal_notes` and `swap_groups`, left over from an earlier version: the app no longer has those
+tables and nothing syncs to them.)
 
 **2. Enable Email auth** in Supabase → Authentication → Providers → Email. (For the smoothest first
 run you can turn off "Confirm email"; otherwise users confirm via email before first sign-in.)
@@ -168,10 +184,13 @@ deterministic engine; the provider only explains it. To add a real LLM later, im
 
 ## Notes
 
-- **PWA**: `public/manifest.webmanifest` + `public/sw.js` (app-shell offline cache, registered in
-  production builds only) + icons. Installable and works offline; all data is local.
-- **Backups are your sync**: there is no cloud. Use Settings → Export JSON regularly; Import validates
-  the file and restores in a single transaction (replace or merge).
-- `npm audit` reports an esbuild/vite **dev-server-only** advisory. It does not affect the production
-  build or this single-user local app; fixing it requires a major Vite bump, intentionally deferred.
-```
+- **PWA**: `public/manifest.webmanifest` + `public/sw.js` + icons. The worker is registered in
+  production builds only. When it installs it caches the app shell and the script and stylesheet
+  the page loads, so the app opens offline after one online visit. It caches this app's own files
+  only; cloud-sync requests always go to the network (see `docs/DECISIONS.md`).
+- **Backups**: with no Supabase configured there is no cloud copy, so use Settings → Export JSON
+  regularly; Import validates the file and restores in a single transaction (replace or merge).
+- `npm audit` is not clean (checked 2026-12-10). Most of what it lists is in the build and test
+  tooling (Vite, Vitest and packages they pull in), which never reaches the production build;
+  clearing that needs major Vite and Vitest upgrades. It also lists React Router 6, which does
+  ship; `npm audit fix` offers a non-breaking update for it that has not been applied yet.

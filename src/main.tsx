@@ -6,7 +6,7 @@ import { AuthProvider } from "./auth/AuthProvider";
 import { ensureSeeded } from "./db/seedRunner";
 import "./styles.css";
 
-// Seed the local IndexedDB from the workbook-derived data on first launch.
+// Seed the local IndexedDB from the generated program data on first launch.
 ensureSeeded().catch((err) => console.error("Seeding failed", err));
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
