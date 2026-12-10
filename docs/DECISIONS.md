@@ -152,3 +152,48 @@ other-origin answers an earlier version stored.
 - **Accepted limit:** when a deploy's bundle cannot be fetched, the visitor who is online
   still gets the new page as the network sent it, and it does not run. The worker protects
   the offline copy; it does not put the old page in front of a new one.
+
+## 2026-12-10 — Vite 8, Vitest 5 and React Router 7, to clear `npm audit`
+
+`npm audit` reported 12 vulnerabilities, its count of affected packages (26 advisories
+between them). `npm audit fix` took that to 7 without a breaking change; the rest sat in
+release lines that get no fix: Vite 5, Vitest 3 and React Router 6. The tree is now on
+Vite 8 (with `@vitejs/plugin-react` 6), Vitest 5 and React Router 7, and `npm audit`
+reports none. No test changed, and neither did `vite.config.ts` or `public/sw.js`; the
+nine router imports now name `react-router`, the one package version 7 needs.
+
+- **React Router had to move too, and it ships.** 6.30.6 fixed one advisory. Four others
+  apply to every release from 6.4.0 up, and the first releases with all four fixed are
+  7.18.3 and 8.3.1. By their own text two of them do not reach a declarative `HashRouter`
+  app, one needs a link target an attacker chose, and one (a slow route match on a crafted
+  URL) does apply.
+- **Rejected: staying on React Router 6 and explaining the four.** It leaves a high-severity
+  entry in `npm audit` for a dependency that ships, with no fix coming.
+- **Rejected: the smallest jumps (Vite 6.4, Vitest 4.1).** Also clean today, but Vite 6 is
+  the oldest line Vite still patches, security fixes only.
+- **Rejected: React Router 8.** It needs React 19.2; nothing here called for that.
+- **Rejected: an `engines` field, `.nvmrc` or `.npmrc`.** Vercel reads `engines.node` to
+  pick the build's Node version, so adding one would change how production is built.
+- **How the lockfile was made.** On Node 23.11.0, where this was done, npm 10.9.2 crashes
+  while resolving Vitest 4.1.0 or later, which covers every patched release (each 4.1.x and
+  5.x release was tried; 4.0.x resolves), with
+  `Cannot read properties of null (reading 'edgesOut')` (npm/cli#8261, closed as fixed;
+  #9787, closed as not planned; a newer npm was not tried). Vitest was added with
+  `npm install -D --legacy-peer-deps vitest@^5.1.2`, the flag on that one command. A plain
+  `npm ci` and `npm install` then work and leave the lockfile unchanged, on Node 23.11.0
+  and, in Codex's review, on Node 22.16.0.
+- **Accepted limit:** on Node 23.11.0 with npm 10.9.2 a Vitest version change and a blanket
+  `npm update` crash the same way and need the same flag. Adding an unrelated package does
+  not. The crash may depend on the Node version: in Codex's review of 2026-12-10,
+  `npm update` ran without it on Node 22.16.0 with the same npm, in one run; a Vitest
+  version change was not tried there.
+- **Accepted limit:** the default build target rises with Vite 8 to Safari 16.4, Chrome 111,
+  Edge 111 and Firefox 114. Vite 5 built for Safari 14 and Chrome 87.
+- **Accepted limit:** a local-only build now leaves most of the Supabase client out (427 kB
+  of script against 629 kB with cloud settings), so it is not the bundle production serves.
+- **Checked** on local-only builds in headless Chromium: one visit stores the shell, script
+  and stylesheet; with a set logged and the server stopped, the reload opens with the set
+  and every file answered by the worker; an installed copy of the Vite 5 build moves to the
+  Vite 8 build in one online visit and keeps the set. A build with placeholder cloud
+  settings shows the sign-in screen. Not checked: a signed-in session against Supabase,
+  Safari, and the Vercel build, whose Node version has to be 20.19+ or 22.12+.

@@ -190,7 +190,8 @@ deterministic engine; the provider only explains it. To add a real LLM later, im
   only; cloud-sync requests always go to the network (see `docs/DECISIONS.md`).
 - **Backups**: with no Supabase configured there is no cloud copy, so use Settings → Export JSON
   regularly; Import validates the file and restores in a single transaction (replace or merge).
-- `npm audit` is not clean (checked 2026-12-10). Most of what it lists is in the build and test
-  tooling (Vite, Vitest and packages they pull in), which never reaches the production build;
-  clearing that needs major Vite and Vitest upgrades. It also lists React Router 6, which does
-  ship; `npm audit fix` offers a non-breaking update for it that has not been applied yet.
+- `npm audit` reports no known vulnerabilities (checked 2026-12-10, on Vite 8, Vitest 5 and
+  React Router 7). That describes the advisory list on that day, so run it again rather than
+  trust the date. The tooling sets the Node version: Vite 8 builds on Node 20.19+ or 22.12+,
+  and Vitest 5 declares 22.12+, 24 or 26+ for the tests. `docs/DECISIONS.md` records why
+  three major upgrades were needed and how the lockfile was made.
