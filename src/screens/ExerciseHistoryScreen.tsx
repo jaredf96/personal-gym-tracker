@@ -1,5 +1,5 @@
 import { useLiveQuery } from "dexie-react-hooks";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router";
 import { getExerciseHistoryWithPRs } from "../engine/analysis";
 import { getSettings } from "../db/repo";
 import { fmtNum, fmtWeight } from "../lib/format";

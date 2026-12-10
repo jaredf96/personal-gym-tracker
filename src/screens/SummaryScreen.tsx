@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router";
 import { db } from "../db/db";
 import { analyzeSession, getExerciseHistoryWithPRs } from "../engine/analysis";
 import { deleteSession, getSettings, getWeeklySchedule, listTemplates } from "../db/repo";

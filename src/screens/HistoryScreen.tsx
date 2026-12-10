@@ -1,5 +1,5 @@
 import { useLiveQuery } from "dexie-react-hooks";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { getLoggedExercises } from "../db/repo";
 import { ScreenHeader, Empty, Pill } from "../components/ui";
 import ScreenSkeleton from "../components/Skeleton";

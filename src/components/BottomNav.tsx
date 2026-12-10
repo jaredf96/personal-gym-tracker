@@ -1,4 +1,4 @@
-import { NavLink } from "react-router-dom";
+import { NavLink } from "react-router";
 import type { ReactNode } from "react";
 
 function Item({ to, label, icon }: { to: string; label: string; icon: ReactNode }) {
