@@ -83,3 +83,72 @@ account-switch races are left open (Codex crosscheck, 2026-09-17):
 - **Rejected for now:** writing the owner key right after the account check, and stopping
   every sync loop when the account changes — wider sync changes for cases one user
   doesn't hit.
+
+## 2026-12-10 — The service worker caches this app's own files, nothing else
+
+`public/sw.js` handles same-origin GETs and leaves every other request to the network. A
+navigation goes to the network and falls back to the kept page when that fails; any other
+file is answered from the cache, and fetched and kept the first time it is asked for. When
+the worker installs it stores the shell and the script and stylesheet the built page
+loads, so one online visit is enough to open offline. When it activates it deletes any
+other-origin answers an earlier version stored.
+
+- **A page becomes the offline copy only after its files are stored.** At install and on
+  every online visit the worker stores the script and stylesheet a fetched page names, then
+  the page. If one of them cannot be fetched, the page already kept stays, with its own
+  files. Before this the page was replaced first: after a deploy, one failed bundle fetch
+  left an installed app that had opened offline with a page it could not run (Codex
+  crosscheck, 2026-12-03; the worker at `4fa1613` did the same through both paths).
+- **"OK" is not proof of a file.** `vercel.json` rewrites every path with no file behind it
+  to `/index.html`, so a missing file is answered with the page, status 200. The worker
+  keeps a file (a bundle, the manifest, the icon) only if the answer is not HTML, and a
+  page only if it is, so the fallback is never stored under a file's name and a file opened
+  in its own tab never becomes the shell.
+- **The newest entry wins, and the worker deletes no entry for one of its own files.** A
+  URL can have more than one entry: they differ by a header that `Vary` names, and a page's
+  own request and the worker's do not send the same ones. The earlier worker also kept
+  anything that came back "ok", so an older entry can be the fallback page under a bundle's
+  name. Every lookup takes the last entry stored under the URL (`matchAll` with
+  `ignoreVary`), so a stale one is never chosen and never has to be removed. Storing is a
+  single `cache.put`, which reads the whole body before it changes anything. A file that
+  worked therefore always has a copy: while it is being replaced, when a download breaks
+  off, and when a write fails. This rests on entries coming back in the order they were
+  stored, which the Cache specification states. (Activation still drops a whole cache left
+  under another name. The name has not changed since the first version, so there is none
+  to drop; if it ever changes, install fills the new cache before the old one goes.)
+- **Rejected: keeping exactly one entry per file.** Two ways were built and withdrawn
+  (Codex follow-ups, 2026-12-03 and 2026-12-06). Deleting the old entries first: a download
+  can break off after its headers arrive, so two overlapping visits after a deploy could
+  end with the new page kept and its bundle gone, and a failed install could delete a
+  manifest that worked. Storing first and then clearing duplicates: the clean-up had to
+  delete every entry, the new one included, before storing again, which left the name
+  empty for a moment and for good if that second write failed. Not deleting entries at all
+  has neither problem. The price is that stale entries stay in the cache.
+- **Checked in a Chromium browser** on local-only builds, against `vite preview` (which answers
+  `Vary: Origin`) and against a server that gzips every answer: a first visit stores the
+  whole bundle; a cache deliberately left with the page under the bundle's and the
+  manifest's names serves the real files after the worker installs; and the app opens with
+  the server stopped, before and after a simulated deploy. Chromium keeps one entry per
+  URL, so the several-entries case is covered by the tests' cache, not by this check.
+
+- **Why same-origin only:** the earlier worker answered every GET cache-first, whatever the
+  origin. A cloud-sync pull asks Supabase for the same URL every time, so it could be handed
+  the first answer from then on. Reproduced in Chromium against a stand-in API that counts
+  its requests: three reads through the worker returned the same number, even with a new
+  `Authorization` header and `cache: "no-store"`; without the worker they counted up.
+  Whether a live pull was ever answered this way depends on the `Vary` header Supabase
+  sends, which was not checked.
+- **Why assets are matched on the URL alone (`ignoreVary`):** Vite loads the bundle with
+  `crossorigin`. Against a host that answers `Vary: Origin` (`vite preview` does), a strict
+  lookup missed the entry stored at install, and the shell opened offline with nothing to
+  run. Seen in Chromium, then pinned in `src/__tests__/serviceWorker.test.ts`.
+- **Rejected: Workbox or vite-plugin-pwa.** A build-time precache list does the same job
+  with a new dependency and a worker that changes on every deploy. Reading the hashed file
+  names out of the page it has just fetched keeps the worker a static file.
+- **Accepted limit:** a file is cached the first time it is asked for and kept. The page
+  is refreshed from the network on every online navigation and the bundle follows it, but
+  the manifest and icons are only fetched again when the worker itself changes, and the
+  bundles of earlier builds are never removed from the cache.
+- **Accepted limit:** when a deploy's bundle cannot be fetched, the visitor who is online
+  still gets the new page as the network sent it, and it does not run. The worker protects
+  the offline copy; it does not put the old page in front of a new one.
