@@ -197,3 +197,5 @@ nine router imports now name `react-router`, the one package version 7 needs.
   Vite 8 build in one online visit and keeps the set. A build with placeholder cloud
   settings shows the sign-in screen. Not checked: a signed-in session against Supabase,
   Safari, and the Vercel build, whose Node version has to be 20.19+ or 22.12+.
+- **Checked after the push, 2026-12-14:** Vercel built and deployed it. On an iPhone, a
+  signed-in sync completed, and with no network the app reopened.
